@@ -1,7 +1,7 @@
 {
   "name": "literss-frontend",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -43,5 +43,11 @@
     "vite": "^8.2.1",
     "vitest": "^4.1.10",
     "vue-eslint-parser": "^10.4.1"
+  },
+  "overrides": {
+    "js-beautify": {
+      "minimatch": "^11.0.9",
+      "glob": "^14.0.6"
+    }
   }
 }
