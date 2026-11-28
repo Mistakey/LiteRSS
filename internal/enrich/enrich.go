@@ -77,6 +77,7 @@ type FullText struct {
 	Outcome fulltext.Outcome `json:"outcome"`
 	Content string           `json:"content"`
 	Message string           `json:"message"`
+	PageURL string           `json:"page_url,omitempty"`
 }
 
 type fetch struct {
@@ -91,10 +92,11 @@ type fetch struct {
 // and translation, which were made from the RSS body. Concurrent calls for one article share a
 // fetch.
 func (s *Service) FullText(ctx context.Context, id int64) (FullText, error) {
-	var content string
-	err := s.db.QueryRowContext(ctx, `SELECT content FROM fulltext_cache WHERE item_id = ?`, id).Scan(&content)
+	var content, pageURL string
+	err := s.db.QueryRowContext(ctx, `SELECT content, page_url FROM fulltext_cache WHERE item_id = ?`, id).
+		Scan(&content, &pageURL)
 	if err == nil {
-		return FullText{Outcome: fulltext.OutcomeSuccess, Content: content}, nil
+		return FullText{Outcome: fulltext.OutcomeSuccess, Content: content, PageURL: pageURL}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return FullText{}, fmt.Errorf("read full text: %w", err)
@@ -149,28 +151,29 @@ func (s *Service) runFetch(id int64, link string, f *fetch) {
 		f.res = failed(r.Outcome)
 		return
 	}
-	if err := s.cacheFullText(ctx, id, r.Content); err != nil {
+	if err := s.cacheFullText(ctx, id, r.Content, r.PageURL); err != nil {
 		f.err = err
 		return
 	}
-	f.res = FullText{Outcome: fulltext.OutcomeSuccess, Content: r.Content}
+	f.res = FullText{Outcome: fulltext.OutcomeSuccess, Content: r.Content, PageURL: r.PageURL}
 }
 
 // cacheFullText stores a fetched full text and drops the summary and the
 // translation made before it, so the next ones are made from what the reader
 // now shows. The article may be gone meanwhile (retention cleanup); then
 // nothing is cached.
-func (s *Service) cacheFullText(ctx context.Context, id int64, content string) error {
+func (s *Service) cacheFullText(ctx context.Context, id int64, content, pageURL string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("cache full text: %w", err)
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO fulltext_cache (item_id, content, cached_at)
-		 SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM articles WHERE item_id = ?)
-		 ON CONFLICT (item_id) DO UPDATE SET content = excluded.content, cached_at = excluded.cached_at`,
-		id, content, time.Now().Unix(), id); err != nil {
+		`INSERT INTO fulltext_cache (item_id, content, cached_at, page_url)
+		 SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM articles WHERE item_id = ?)
+		 ON CONFLICT (item_id) DO UPDATE SET content = excluded.content, cached_at = excluded.cached_at,
+		   page_url = excluded.page_url`,
+		id, content, time.Now().Unix(), pageURL, id); err != nil {
 		return fmt.Errorf("cache full text: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM summaries WHERE item_id = ?`, id); err != nil {

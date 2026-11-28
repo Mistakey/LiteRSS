@@ -11,9 +11,10 @@ import (
 
 // ContentSecurityPolicy is sent with every frontend response. Article HTML is
 // untrusted: scripts and styles come only from the app's own origin, images may
-// come from anywhere, and frames and plugins are refused outright.
+// come from the local image route or inline data, and frames and plugins are
+// refused outright.
 const ContentSecurityPolicy = "script-src 'self'; style-src 'self'; " +
-	"img-src 'self' http: https: data:; font-src 'self' data:; " +
+	"img-src 'self' data:; font-src 'self' data:; " +
 	"frame-src 'none'; object-src 'none'"
 
 // Static serves files from dist with the CSP header.

@@ -30,6 +30,7 @@ export const useDetail = defineStore('detail', () => {
   const loadError = ref('');
   const fetchStatus = ref<FetchStatus>('none');
   const fullText = ref('');
+  const fullTextURL = ref('');
   const fetchMessage = ref('');
   const summaryLoading = ref(false);
   const summaryHtml = ref('');
@@ -44,6 +45,9 @@ export const useDetail = defineStore('detail', () => {
   const card = computed(() => (id.value === null ? undefined : reader.cards.get(id.value)));
   /** 显示的正文：有全文就用全文。 */
   const body = computed(() => (fetchStatus.value === 'ok' ? fullText.value : (rss.value ?? '')));
+  const bodySource = computed(
+    () => (fetchStatus.value === 'ok' && fullTextURL.value) || card.value?.url || ''
+  );
   /** 显示的正文够长才能摘要（与后端门槛一致）；抓取中不摘要，免得先按 RSS 生成。 */
   const canSummarize = computed(
     () => fetchStatus.value !== 'fetching' && longEnoughToSummarize(body.value)
@@ -84,6 +88,7 @@ export const useDetail = defineStore('detail', () => {
     loadError.value = '';
     fetchStatus.value = 'none';
     fullText.value = '';
+    fullTextURL.value = '';
     fetchMessage.value = '';
     summaryLoading.value = false;
     summaryHtml.value = '';
@@ -97,6 +102,7 @@ export const useDetail = defineStore('detail', () => {
       rss.value = b.content;
       if (b.fulltext) {
         fullText.value = b.fulltext;
+        fullTextURL.value = b.fulltext_url ?? '';
         fetchStatus.value = 'ok';
       }
     } catch {
@@ -118,6 +124,7 @@ export const useDetail = defineStore('detail', () => {
       if (my !== epoch) return;
       if (ft.outcome === 'success') {
         fullText.value = ft.content;
+        fullTextURL.value = ft.page_url ?? '';
         fetchStatus.value = 'ok';
         // 后端已删掉按 RSS 正文翻的译文；阅读区回到原文，要对照再点「翻译」。
         resetTranslation();
@@ -175,7 +182,7 @@ export const useDetail = defineStore('detail', () => {
     if (!canTranslate.value) return;
     const my = epoch;
     const source = body.value;
-    const sent = textBlocks(sanitizeArticleHtml(source));
+    const sent = textBlocks(sanitizeArticleHtml(source, bodySource.value));
     if (!sent.length) {
       translateMessage.value = '这篇文章没有可翻译的文字。';
       return;
@@ -222,6 +229,7 @@ export const useDetail = defineStore('detail', () => {
     fetchStatus,
     fetchMessage,
     body,
+    bodySource,
     canSummarize,
     suggestFullText,
     summaryLoading,

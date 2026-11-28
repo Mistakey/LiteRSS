@@ -16,7 +16,7 @@ import (
 var wantCSP = map[string]string{
 	"script-src": "'self'",
 	"style-src":  "'self'",
-	"img-src":    "'self' http: https: data:",
+	"img-src":    "'self' data:",
 	"font-src":   "'self' data:",
 	"frame-src":  "'none'",
 	"object-src": "'none'",

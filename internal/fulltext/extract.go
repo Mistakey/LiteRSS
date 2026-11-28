@@ -44,6 +44,7 @@ type Result struct {
 	Outcome Outcome
 	Content string
 	Detail  string
+	PageURL string
 }
 
 // Extract 把一个 HTTP 响应判成正文或四类失败之一。它不接触网络，因此

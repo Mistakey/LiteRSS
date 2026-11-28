@@ -126,6 +126,34 @@ func TestMigrateVersion3LibraryToVersion4(t *testing.T) {
 	}
 }
 
+func TestMigratePreservesCachedFullText(t *testing.T) {
+	ctx := context.Background()
+	db, err := openRaw(tempDBPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := migrate(ctx, db, migrations[:4]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO articles (item_id, stream_id, published_at) VALUES (1, 'feed/1', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO fulltext_cache (item_id, content, cached_at) VALUES (1, '<p>kept</p>', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := migrate(ctx, db, migrations); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var content, pageURL string
+	if err := db.QueryRow(`SELECT content, page_url FROM fulltext_cache WHERE item_id = 1`).
+		Scan(&content, &pageURL); err != nil || content != "<p>kept</p>" || pageURL != "" {
+		t.Fatalf("migrated full text = %q %q, error = %v", content, pageURL, err)
+	}
+}
+
 func TestMigrateFailureLeavesVersionUnchanged(t *testing.T) {
 	db := openTemp(t)
 

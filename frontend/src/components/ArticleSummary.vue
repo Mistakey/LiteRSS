@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { interceptLink } from '../utils/links';
-import { sanitizeArticleHtml } from '../utils/sanitize';
+import { renderArticleHtml } from '../utils/sanitize';
 import Icon from './Icon.vue';
 
-// 摘要框：后端渲染的摘要 HTML 同样只经 sanitizeArticleHtml 进入 v-html（spec D16），
+// 摘要框：后端渲染的摘要 HTML 同样经 renderArticleHtml 清洗后进入 v-html（spec D16），
 // 是两个豁免 vue/no-v-html 的组件之一。note 是后端给的中文说明（依据或没生成的原因）。
-const props = defineProps<{ html: string; note: string; loading: boolean }>();
+const props = defineProps<{ html: string; note: string; loading: boolean; source?: string }>();
 const emit = defineEmits<{ link: [url: string] }>();
 
-const safe = computed(() => sanitizeArticleHtml(props.html));
+const safe = computed(() => renderArticleHtml(props.html, props.source));
 
 // 摘要里的链接同正文：http(s) 交给系统浏览器，不在窗口里跳转。
 function onClick(e: MouseEvent) {

@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"time"
 
 	"LiteRSS/internal/enrich"
 	"LiteRSS/internal/feedicon"
 	"LiteRSS/internal/library"
+	"LiteRSS/internal/utils/httputil"
 	"LiteRSS/internal/version"
 )
 
@@ -72,6 +74,7 @@ func Table(d Deps) []Route {
 		{Method: http.MethodGet, Path: "/api/unread-counts", Handler: UnreadCounts(d.Library)},
 		{Method: http.MethodGet, Path: "/api/subscriptions", Handler: Subscriptions(d.Library)},
 		{Method: http.MethodGet, Path: "/api/feeds/icon", Handler: FeedIcon(d.Icons)},
+		{Method: http.MethodGet, Path: "/api/images/article", Handler: ArticleImage(httputil.CreateImageHTTPClient(20 * time.Second))},
 
 		{Method: http.MethodPost, Path: "/api/articles/{id}/read", Mutates: true, Handler: SetArticleRead(d.Intents)},
 		{Method: http.MethodPost, Path: "/api/articles/read", Mutates: true, Handler: MarkArticlesRead(d.Intents)},

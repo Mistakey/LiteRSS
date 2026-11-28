@@ -159,17 +159,19 @@ func (l *Library) Cards(ctx context.Context, ids []int64) ([]Card, error) {
 // text cached by an earlier fetch, both untrusted HTML the frontend
 // sanitizes (spec D16) and empty when missing.
 type Body struct {
-	Content  string `json:"content"`
-	FullText string `json:"fulltext"`
+	Content     string `json:"content"`
+	FullText    string `json:"fulltext"`
+	FullTextURL string `json:"fulltext_url,omitempty"`
 }
 
 // Content returns an article's Body.
 func (l *Library) Content(ctx context.Context, id int64) (Body, error) {
 	var b Body
 	err := l.db.QueryRowContext(ctx,
-		`SELECT COALESCE(c.content, ''), COALESCE(f.content, '') FROM articles a
+		`SELECT COALESCE(c.content, ''), COALESCE(f.content, ''), COALESCE(f.page_url, '') FROM articles a
 		 LEFT JOIN article_contents c ON c.item_id = a.item_id
-		 LEFT JOIN fulltext_cache f ON f.item_id = a.item_id WHERE a.item_id = ?`, id).Scan(&b.Content, &b.FullText)
+		 LEFT JOIN fulltext_cache f ON f.item_id = a.item_id WHERE a.item_id = ?`, id).
+		Scan(&b.Content, &b.FullText, &b.FullTextURL)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Body{}, fmt.Errorf("article %d: %w", id, ErrNotFound)
 	}

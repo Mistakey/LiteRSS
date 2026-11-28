@@ -17,6 +17,12 @@ var migrations = []migration{
 	schemaV2,
 	schemaV3,
 	schemaV4,
+	schemaV5,
+}
+
+func schemaV5(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `ALTER TABLE fulltext_cache ADD COLUMN page_url TEXT NOT NULL DEFAULT ''`)
+	return err
 }
 
 // migrate runs every step the library has not run yet, one transaction per

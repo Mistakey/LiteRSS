@@ -84,13 +84,15 @@ export interface TitleTranslations {
 export interface Body {
   content: string;
   fulltext: string;
+  fulltext_url?: string;
 }
 
 export interface FullText {
   /** success 或失败种类（blocked、no_content、no_link 等）。 */
   outcome: string;
-  /** 抓到的全文，不可信 HTML，经 sanitizeArticleHtml 才进 DOM。 */
+  /** 抓到的全文，不可信 HTML，经 renderArticleHtml 才进 DOM。 */
   content: string;
+  page_url?: string;
   /** 失败时可直接显示的中文原因。 */
   message: string;
 }

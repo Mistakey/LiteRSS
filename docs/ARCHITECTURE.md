@@ -75,7 +75,7 @@ LiteRSS 由 MrRSS 重做而来（Epic `literss-rb0`，ADR 0017）：同步、本
     `articles` 的全部列——条目 ID（十进制，主键）、stream ID、URL、标题、图片、`published_at`、`server_read` 镜像。
   - `article_contents` 存拉取带来的 RSS 正文；`fulltext_cache`、`title_translations`、`summaries`（摘要 Markdown 与它的说明 `note`）、`article_translations`（全文译文，schema 版本 3）是本地数据，同步从不写；
     `feed_icons`（源图标缓存，schema 版本 4）也是本地数据，随源 `ON DELETE CASCADE` 删除。
-    正文与全文分表，互不覆盖。
+    正文与全文分表，互不覆盖。全文缓存记录响应的最终页面地址（schema 版本 5），旧缓存没有此字段的值时用条目地址。
   - 用户意图：`pending_read`（每条目一行）与 `pending_mark_all`；显示状态 = 有意图取意图，否则取 `server_read`。
   - `meta` 是键值表，存上次成功同步时间这类非设置的记录；`settings` 是设置的键值表，只经 `internal/settings` 读写。
 - 以 `item_id` 为键的正文、全文、标题译文、全文译文、摘要、`pending_read` 都 `ON DELETE CASCADE` 到 `articles`，删文章即连带删除。
@@ -143,7 +143,7 @@ LiteRSS 由 MrRSS 重做而来（Epic `literss-rb0`，ADR 0017）：同步、本
   - `GET /api/articles/cards?ids=<id>,...`：按给定顺序返回卡片（每次至多 `library.MaxCards` 200 个），已不在库里的 ID 跳过（保留期清理）。
     卡片含源标题（源已不在 `feeds` 时为空）、URL、标题、标题译文（空为未判定，等于原标题为「已判定中文」）、缩略图、`published_at`、显示状态，
     以及后端从 RSS 正文抽的纯文本摘录 `excerpt`（`library.Excerpt`：去标签、解实体、跳过脚本样式等不可见元素、合并空白、最多 200 字符），前端用插值渲染。
-  - `GET /api/articles/{id}/content`：`{content, fulltext}`，RSS 正文与已缓存的全文原样（不可信 HTML，由前端清洗，spec D16）；没有的为空串。
+  - `GET /api/articles/{id}/content`：`{content, fulltext, fulltext_url?}`，RSS 正文与已缓存的全文原样（不可信 HTML，由前端清洗，spec D16）；没有的为空串。新抓取的全文同时带最终页面地址。
   - `GET /api/unread-counts`：`{total, feeds, tags}`，按显示状态计未读，同 URL 组在每个范围内计一次（URL 为空的条目各计一次）；没有未读的源与标签不出现。
     三者在一条语句里算出，彼此一致。
   - `GET /api/subscriptions`：`{categories: [{id, label, feeds}], feeds}`，标签按名、源按标题排序（不区分 ASCII 大小写）；
@@ -153,6 +153,7 @@ LiteRSS 由 MrRSS 重做而来（Epic `literss-rb0`，ADR 0017）：同步、本
     图标只向已配置的 FreshRSS 取：`freshrss.Client.Icon` 只用 `iconUrl` 的查询串，请求 API 同级的 `f.php`（直连、不带会话），与 FreshRSS 占位图
     `themes/icons/default_favicon.ico` 字节相同、或不是位图（含 SVG）的都算没有图标。第一次请求时取，存进 `feed_icons`，`iconUrl` 变了才重取；
     没有图标（含 `f.php` 回 404/410）也记一行（空 `data`），`feedicon.NoIconRetry` 7 天后再问；连不上或 FreshRSS 回其他错误状态（5xx、401/403/429）不记。同一个源的并发请求只取一次。
+  - `GET /api/images/article?url=<图片地址>&source=<文章来源>` 按应用代理设置下载公开 HTTP(S) 图片。拨号前校验解析结果并连接到校验过的 IP，重定向也适用。403 时可用公开文章来源的 origin 重试一次。最多同时下载 6 张，单张至多 20 MiB，仅返回识别出的位图，不落盘。
 - 已读动作（`routes/read.go`）经 `routes.Intents`（`*syncer.Service`）只写意图，推送器随后发给 FreshRSS（spec D6、D7）。请求体是 JSON，未知字段与类型不符回 400；已不在库里的 ID 静默忽略：
   - `POST /api/articles/{id}/read` `{read}`：单篇标已读 / 未读（连同同 URL 组），204，不给撤销令牌。
   - `POST /api/articles/read` `{ids}`：「此篇及以上 / 以下」，`ids` 是前端从快照取的范围；只对显示为未读的写意图。
@@ -160,7 +161,7 @@ LiteRSS 由 MrRSS 重做而来（Epic `literss-rb0`，ADR 0017）：同步、本
   - 两个批量动作返回 `{token, count}`，`count` 是这次由未读变为已读的文章数（含同 URL 的副本）。`POST /api/undo` `{token}` 撤销该批，204；
     令牌只在内存保存 `syncer.UndoTTL` 60 秒，用过、过期或重启后回 410。
 - 内容动作（`routes/content.go`，经 `internal/enrich`，见下节）都用 POST：它们写本地缓存表，并替用户出网。失败原因以中文文案随 200 返回，界面直接显示；只有找不到文章（404）、参数不合法（400）与程序错误（500）走状态码：
-  - `POST /api/articles/{id}/fulltext`：`{outcome, content, message}`，`outcome` 为 `success` 或一种失败（含 `no_link`：文章没有可抓的 `http(s)` 链接），`message` 是失败的中文原因。
+  - `POST /api/articles/{id}/fulltext`：`{outcome, content, message, page_url?}`，`outcome` 为 `success` 或一种失败（含 `no_link`：文章没有可抓的 `http(s)` 链接），`message` 是失败的中文原因，`page_url` 是新全文的最终页面地址。
   - `POST /api/articles/translate-titles` `{ids}`（至多 `library.MaxCards` 个）：`{titles: [{id, translated_title}], message}`，只含已判定的标题；留在未判定的不出现，`message` 说明原因（百度未配置或出错）。
   - `POST /api/articles/{id}/summary`：`{html, note}`，`html` 是渲染好的摘要（仍由前端清洗），为空表示没有生成、`note` 给原因；有摘要时 `note` 说明它不是基于全文（「摘要基于 RSS 正文。」）。
   - `POST /api/articles/{id}/translation` `{blocks}`：全文翻译（spec D21），`blocks` 是阅读区所显示正文里要翻的块文字（1 到 3000 块，不能有空块）；回 `{blocks, message}`，`blocks` 是逐块对应的纯文本中文，为空表示没有译文、`message` 给原因（模型未配置、调用失败、块数对不上）。
@@ -238,14 +239,15 @@ LiteRSS 由 MrRSS 重做而来（Epic `literss-rb0`，ADR 0017）：同步、本
   底部浮动条（spec D15）是一排 36px 的方形图标按钮，依次为摘要、翻译（标题未判定为中文时）、Bionic Reading、抓取全文（还没显示全文时）、在浏览器打开，分隔线后是已读。
   `ArticleDetail` 的 `buttons` 由 `detail` 与 `prefs` 的状态算出每个按钮的图标、文字、禁用与高亮：图标表示当前状态（已摘要是星加勾、对照中是上下分栏、Bionic Reading 开 / 关、未读是封着的信封、已读是拆开的信封），
   进行中一律换成转圈的 `refresh` 并禁用，开着的高亮底色；文字写点击后会发生什么，同时作 `title` 与 `aria-label`，翻译与 Bionic Reading 带 `aria-pressed`。
-  对照时 `ArticleBody` 用 `interleave` 在同一份清洗后的 HTML 的同样的块里插入 `span.literss-tr`（`textContent` 写入，块尾，有嵌套块时在第一个嵌套块前），再经 `sanitizeArticleHtml`；译文淡色加左侧细线。
+  对照时 `ArticleBody` 用 `interleave` 在同一份清洗后的 HTML 的同样的块里插入 `span.literss-tr`（`textContent` 写入，块尾，有嵌套块时在第一个嵌套块前），再经 `renderArticleHtml`；译文淡色加左侧细线。
   正文排版写死（spec D15），唯一的例外是 Bionic Reading（spec D22）：开着时 `ArticleBody` 在增强之后调 `utils/bionic.ts` 的 `applyBionic`，用 DOM API 把每个英文词的开头包进 `span.bionic-fix`（加粗长度照抄 text-vide fixation 1 档的词长查表；
   汉字不分词；跳过 `pre`、`code`、公式、`h1`–`h6`、`b`/`strong` 与 `.literss-tr`）。开关一变正文根节点换 `key` 重建，异步增强按轮次作废，同一份 DOM 只加粗一次；摘要框、标题与列表不动。
   正文与摘要里的 http(s) 链接经 `POST /api/browser/open` 交给系统浏览器，`mailto:` 交给系统。
-- 不可信 HTML（spec D16）：正文（`ArticleBody`）与摘要（`ArticleSummary`）是仅有的两个 `v-html`，都只经 `utils/sanitize.ts` 的 `sanitizeArticleHtml`（对照视图在清洗结果里插入纯文本译文后再清洗一次：多一轮序列化与解析，不让变异型 XSS 钻空子）。
-  它先在 `DOMParser` 的惰性文档里把 `iframe`、`embed`、`object`、`video`、`audio` 换成「在浏览器打开嵌入内容」链接（只收 http(s)，没有就删），把 `data-src`/`data-original` 换进 `src`；
+- 不可信 HTML（spec D16）：正文（`ArticleBody`）与摘要（`ArticleSummary`）是仅有的两个 `v-html`，都经 `utils/sanitize.ts` 的 `renderArticleHtml` 清洗（对照视图在清洗结果里插入纯文本译文后再清洗一次：多一轮序列化与解析，不让变异型 XSS 钻空子）。
+  它先在惰性模板里把 `iframe`、`embed`、`object`、`video`、`audio` 换成「在浏览器打开嵌入内容」链接（只收 http(s)，没有就删），恢复懒加载图片和响应式候选，并用文章来源解析相对图片地址；
   再交 DOMPurify（HTML + MathML，禁 style/form 类标签与 style/id/name 属性），属性钩子让 URL 只收绝对 http(s)（链接另收 `mailto:`、图片另收 `data:image/*`；`srcset` 按浏览器的切法逐个候选检查，描述符只收 `100w`、`2x` 这种形状），
   并删掉指向应用自身源与回环主机（`localhost`、`*.localhost`、127/8、0/8、`::1`）的地址。列表缩略图的 `image_url` 经同一条规则（`safeImageUrl`）。
+  校验完成后，将 HTTP(S) 图片地址（包括 `srcset` 中的候选）换成应用生成的 `/api/images/article` 地址。正文、摘要、列表缩略图和查看器共用该接口，内联 `data:image/*` 直接渲染。CSP 的 `img-src` 只允许自身源和 `data:`。
   清洗之后才做增强（`utils/enhance.ts`：KaTeX 公式、highlight.js 代码高亮，类名同时读 FreshRSS 的 `data-sanitized-class`），正文含 `$`、`\`、`<pre>` 或 `math` 时才动态载入这个模块。
 - 图片查看器（`ImageViewer`，spec D15）：点正文里的图打开，收正文里全部图片；滚轮以指针为中心缩放，双击在适应窗口与原始大小之间切换，图片超出窗口时可拖动平移，
   点背景 / ✕ / Esc 关闭，多图左右箭头与方向键切换，载入失败时给提示；几何在 `utils/viewer.ts`。正文与摘要的链接点击规则在 `utils/links.ts`。
@@ -283,3 +285,4 @@ LiteRSS 由 MrRSS 重做而来（Epic `literss-rb0`，ADR 0017）：同步、本
 
 全文抓取把「这次响应该得出什么结论」放在不出网的代码里判断，因此能离线覆盖；五种结论都以 HTTP 200 返回，
 只有程序级错误才走错误通道。清洗后的 readability 结果至少要有 50 个非空白 Unicode 字符，或保留了图片、音频、视频节点，才算成功。
+解析正文中的相对图片地址和链接时，基准用重定向完成后实际返回正文的页面 URL。

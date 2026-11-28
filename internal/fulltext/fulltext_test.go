@@ -54,6 +54,27 @@ func TestFetchReturnsContentOnSuccess(t *testing.T) {
 	}
 }
 
+func TestFetchResolvesImagesAgainstFinalPageURL(t *testing.T) {
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, strings.Replace(articleHTML, "</article>", `<img src="cover.png"></article>`, 1))
+	}))
+	defer destination.Close()
+	entry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL+"/posts/article", http.StatusFound)
+	}))
+	defer entry.Close()
+
+	res, err := fulltext.NewFetcher(entry.Client()).Fetch(context.Background(), entry.URL+"/entry")
+	if err != nil || res.Outcome != fulltext.OutcomeSuccess {
+		t.Fatalf("fetch outcome = %q, detail = %q, err = %v", res.Outcome, res.Detail, err)
+	}
+	want := `src="` + destination.URL + `/posts/cover.png"`
+	if !strings.Contains(res.Content, want) {
+		t.Fatalf("content = %q, want image address %s", res.Content, want)
+	}
+}
+
 // reddit 与硬反爬六站：请求到达了，站点拒绝作答。
 func TestFetchClassifiesForbiddenAsBlocked(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

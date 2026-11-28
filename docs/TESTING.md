@@ -88,6 +88,7 @@ curl --noproxy "*" -X POST "http://127.0.0.1:1241/_fake/release?corrupt=1&rate=0
   `SettingsModal.test.ts` 守住导航顺序与一次只显示一组、切换分组不丢草稿 / 测试结果 / 检查更新结果、保存一次提交所有分组的改动并在导航上标出改过与不合法的分组（同步间隔不合法时跳回 FreshRSS 组）、保存只提交清单内改过的键（已存凭据不回写）、密钥的掩码 / 修改 / 取消 / 清除与撤销 / 未保存各状态、测试连接的传参与成功 / 失败显示、拒收时不关闭，以及「更新到 X」只点一次、进度轮询、失败原因与发布页、打开时显示已有的更新进度。
 - 清洗器载荷矩阵在 `utils/sanitize.test.ts`：规划文档 html-sanitize.md 第 1–4 节的载荷（`git show 4056ac16:docs/specs/literss-rb0/html-sanitize.md`）都不能留下事件属性、脚本类 URL 或嵌入元素，指向自身源与回环的地址被删，
   `mailto:`、`data-sanitized-class`、外部图片与 MathML 保留。改清洗规则时先加载荷，再确认去掉对应规则时测试会失败。
+- 文章图片由 `utils/sanitize.test.ts` 检查缩略图、相对地址、懒加载图和响应式候选改写，`internal/routes/article_image_test.go` 检查 Referer 重试和响应边界，`internal/utils/httputil/public_images_test.go` 检查代理收到的是校验过的 IP、原始 Host 保留、跳向私网的重定向被拒。浏览器验证可用假 FreshRSS 播种一条正文含少数派与其他站点图片、链接指向公开文章的条目，分别检查抓取全文前后的 `img.naturalWidth`。
 
 ## Verification by task
 

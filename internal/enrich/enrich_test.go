@@ -217,7 +217,8 @@ func TestFullTextCachesSuccess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Outcome != fulltext.OutcomeSuccess || !strings.Contains(got.Content, "quick brown fox") || got.Message != "" {
+		if got.Outcome != fulltext.OutcomeSuccess || !strings.Contains(got.Content, "quick brown fox") ||
+			got.Message != "" || got.PageURL != web.URL+"/ok" {
 			t.Fatalf("got %+v", got)
 		}
 	}

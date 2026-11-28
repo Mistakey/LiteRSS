@@ -50,5 +50,16 @@ func (f *Fetcher) Fetch(ctx context.Context, articleURL string) (Result, error) 
 	}
 	defer resp.Body.Close()
 
-	return Extract(resp.StatusCode, resp.Header.Get("Content-Type"), resp.Body, pageURL), nil
+	// Relative images and links belong to the document that answered.
+	if resp.Request != nil && resp.Request.URL != nil {
+		pageURL = resp.Request.URL
+	}
+	source := *pageURL
+	source.User = nil
+	source.Fragment = ""
+	result := Extract(resp.StatusCode, resp.Header.Get("Content-Type"), resp.Body, &source)
+	if result.Outcome == OutcomeSuccess {
+		result.PageURL = source.String()
+	}
+	return result, nil
 }

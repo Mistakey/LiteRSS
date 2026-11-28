@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { safeImageUrl, sanitizeArticleHtml } from './sanitize';
+import { renderArticleHtml, safeImageUrl } from './sanitize';
 
 // 载荷矩阵：Epic literss-rb0 规划文档 html-sanitize.md 第 1、2、3、4 节（git show 4056ac16:docs/specs/literss-rb0/html-sanitize.md）。
-function dom(html: string) {
+function dom(html: string, source?: string) {
   const div = document.createElement('div');
-  div.innerHTML = sanitizeArticleHtml(html);
+  div.innerHTML = renderArticleHtml(html, source);
   return div;
+}
+
+function imageURL(url: string, origin = '') {
+  return `/api/images/article?url=${encodeURIComponent(url)}${origin ? `&source=${encodeURIComponent(origin)}` : ''}`;
 }
 
 /** 清洗结果里不应出现的东西：任何事件属性、脚本类 URL、嵌入元素。 */
@@ -125,7 +129,7 @@ describe('srcset 按浏览器的切分检查每个候选', () => {
       '<img srcset="https://img.example/w_100,h_50/a.png 100w,https://img.example/b.png 2.5x">'
     );
     expect(div.querySelector('img')!.getAttribute('srcset')).toBe(
-      'https://img.example/w_100,h_50/a.png 100w, https://img.example/b.png 2.5x'
+      `${imageURL('https://img.example/w_100,h_50/a.png')} 100w, ${imageURL('https://img.example/b.png')} 2.5x`
     );
   });
 });
@@ -152,7 +156,7 @@ describe('应保留的', () => {
         '<a href="http://site.example/p">p</a><img src="data:image/png;base64,iVBORw0KGgo=">'
     );
     const [ext, data] = div.querySelectorAll('img');
-    expect(ext.getAttribute('src')).toBe('https://img.example/a.png');
+    expect(ext.getAttribute('src')).toBe(imageURL('https://img.example/a.png'));
     expect(ext.getAttribute('srcset')).toContain('b.png 2x');
     expect(data.getAttribute('src')).toMatch(/^data:image\/png/);
     expect(div.querySelector('a')!.getAttribute('href')).toBe('http://site.example/p');
@@ -200,18 +204,47 @@ describe('懒加载图片', () => {
         '<img data-original="http://127.0.0.1/api/hit">'
     );
     const imgs = div.querySelectorAll('img');
-    expect(imgs[0].getAttribute('src')).toBe('https://img.example/real.png');
+    expect(imgs[0].getAttribute('src')).toBe(imageURL('https://img.example/real.png'));
     expect(imgs[1].getAttribute('src')).toBeNull();
   });
 });
 
 describe('safeImageUrl', () => {
   it('缩略图地址按同一条规则过滤', () => {
-    expect(safeImageUrl('https://img.example/a.png')).toBe('https://img.example/a.png');
+    expect(safeImageUrl('https://img.example/a.png')).toBe(imageURL('https://img.example/a.png'));
     expect(safeImageUrl('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
     expect(safeImageUrl('http://127.0.0.1:1235/api/version')).toBe('');
     expect(safeImageUrl('/api/version')).toBe('');
     expect(safeImageUrl('javascript:alert(1)')).toBe('');
     expect(safeImageUrl('')).toBe('');
+  });
+});
+
+describe('文章图片下载', () => {
+  const cdn = 'https://cdnfile.sspai.com/a.jpg?imageView2/2/w/1120&q=90';
+  const source = 'https://site.example/posts/article?session=local';
+  const origin = 'https://site.example';
+  const relay = imageURL(cdn, origin);
+  const relative = imageURL('https://site.example/posts/b.png', origin);
+
+  it('正文、响应式候选与缩略图共用图片接口，并按文章地址解析相对图片', () => {
+    const div = dom(
+      `<picture><source data-srcset="${cdn} 2x, b.png 1x"><img crossorigin="anonymous" data-original="${cdn}" srcset="${cdn} 2x"></picture><a href="${cdn}">原图</a>`,
+      source
+    );
+    expect(div.querySelector('img')!.getAttribute('src')).toBe(relay);
+    expect(div.querySelector('img')!.getAttribute('srcset')).toBe(`${relay} 2x`);
+    expect(div.querySelector('img')!.hasAttribute('crossorigin')).toBe(false);
+    expect(div.querySelector('source')!.getAttribute('srcset')).toBe(`${relay} 2x, ${relative} 1x`);
+    expect(div.querySelector('a')!.getAttribute('href')).toBe(cdn);
+    expect(safeImageUrl(cdn, source)).toBe(relay);
+    expect(safeImageUrl('b.png', source)).toBe(relative);
+  });
+
+  it('拒绝正文中直接提供的应用内地址与混入回环地址的 srcset', () => {
+    const div = dom(`<img src="${relay}" srcset="${cdn} 2x, http://127.0.0.1/a.png 1x">`);
+    expect(div.querySelector('img')!.getAttribute('src')).toBeNull();
+    expect(div.querySelector('img')!.getAttribute('srcset')).toBeNull();
+    expect(safeImageUrl(relay)).toBe('');
   });
 });

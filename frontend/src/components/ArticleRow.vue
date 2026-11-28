@@ -12,7 +12,7 @@ const title = computed(() => displayTitle(props.card));
 const translated = computed(() => isTranslated(props.card));
 const excerpt = computed(() => (isChinese(props.card) ? props.card.excerpt : ''));
 // image_url 取自不可信正文，同样不能指向应用自身源或回环主机（spec D16）。
-const thumb = computed(() => safeImageUrl(props.card.image_url));
+const thumb = computed(() => safeImageUrl(props.card.image_url, props.card.url));
 const thumbFailed = ref(false);
 </script>
 

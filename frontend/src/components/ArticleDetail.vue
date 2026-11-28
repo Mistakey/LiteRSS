@@ -195,6 +195,7 @@ function toggleRead() {
           <ArticleSummary
             v-if="showSummary"
             :html="detail.summaryHtml"
+            :source="detail.bodySource"
             :note="detail.summaryNote"
             :loading="detail.summaryLoading"
             @link="detail.openLink"
@@ -204,6 +205,7 @@ function toggleRead() {
           <ArticleBody
             v-else
             :html="detail.body"
+            :source="detail.bodySource"
             :translation="detail.bilingual ? detail.translation : null"
             :bionic="prefs.bionic"
             @image="(images, start) => (viewer = { images, start })"

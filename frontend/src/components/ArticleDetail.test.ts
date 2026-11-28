@@ -44,7 +44,7 @@ beforeEach(() => {
         LONG +
         '<p><a href="https://site.example/p">链接</a></p>' +
         '<img src="https://img.example/1.png"><img src="https://img.example/2.png">' +
-        '<script>window.hacked = 1</script><img src="/api/hit">',
+        `<script>window.hacked = 1</script><img src="${location.origin}/api/hit">`,
     },
     { id: 2, stream: 'feed/1', title: '短文', translated: '短文', content: '<p>摘录…</p>' },
     {
@@ -379,7 +379,9 @@ describe('图片查看器', () => {
     const viewer = () => document.querySelector('.viewer');
     expect(viewer()).not.toBeNull();
     expect(viewer()!.querySelector('.count')!.textContent).toBe('2 / 2');
-    expect(viewer()!.querySelector('img')!.getAttribute('src')).toBe('https://img.example/2.png');
+    const image = w.findAll('.article-body img')[1].element as HTMLImageElement;
+    expect(viewer()!.querySelector('img')!.src).toBe(image.src);
+    expect(new URL(image.src).searchParams.get('url')).toBe('https://img.example/2.png');
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     await settle();
